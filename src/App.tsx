@@ -33,7 +33,7 @@ export function App() {
   const [snapshot, setSnapshot] = useState<EngineSnapshot>(() => engineRef.current!.getSnapshot());
   const [language, setLanguage] = useState<Language>('zh');
   const [aiBackendMode, setAiBackendMode] = useState<AiBackendMode>(initialKey ? 'GEMINI' : 'MOCK');
-  const [geminiModel, setGeminiModel] = useState<GeminiModelId>('gemini-2.5-flash');
+  const [geminiModel, setGeminiModel] = useState<GeminiModelId>('gemini-4-hydrogen');
   const [apiKey, setApiKey] = useState<string>(initialKey);
   const [systemPrompt, setSystemPrompt] = useState<string>(() => getDefaultSystemPrompt('zh'));
   const [apiModalOpen, setApiModalOpen] = useState(false);

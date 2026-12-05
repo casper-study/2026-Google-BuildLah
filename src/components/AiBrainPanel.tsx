@@ -111,8 +111,28 @@ export const AiBrainPanel: React.FC<AiBrainPanelProps> = ({
             onChange={(e) => onChangeGeminiModel(e.target.value as GeminiModelId)}
             className="rounded border border-indigo-500/40 bg-indigo-950/40 px-1.5 py-0.5 font-mono text-[11px] text-indigo-200 outline-none"
           >
-            <option value="gemini-2.5-flash">gemini-2.5-flash</option>
-            <option value="gemini-2.5-pro">gemini-2.5-pro</option>
+            <optgroup label="Gemini 4 Series" className="bg-slate-900 text-slate-100">
+              <option value="gemini-4-hydrogen" className="bg-slate-900 text-slate-100">
+                gemini-4-hydrogen (Fast)
+              </option>
+              <option value="gemini-4-neon" className="bg-slate-900 text-slate-100">
+                gemini-4-neon (Balanced)
+              </option>
+              <option value="gemini-4-argon" className="bg-slate-900 text-slate-100">
+                gemini-4-argon (Reasoning)
+              </option>
+              <option value="gemini-4-carbon" className="bg-slate-900 text-slate-100">
+                gemini-4-carbon (Deep)
+              </option>
+            </optgroup>
+            <optgroup label="Gemini 2.5 Series" className="bg-slate-900 text-slate-100">
+              <option value="gemini-2.5-flash" className="bg-slate-900 text-slate-100">
+                gemini-2.5-flash
+              </option>
+              <option value="gemini-2.5-pro" className="bg-slate-900 text-slate-100">
+                gemini-2.5-pro
+              </option>
+            </optgroup>
           </select>
         ) : (
           <span className="rounded border border-emerald-500/40 bg-emerald-500/10 px-2 py-0.5 font-mono text-[10px] text-emerald-300">

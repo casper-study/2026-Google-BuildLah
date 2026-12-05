@@ -53,7 +53,7 @@ export class SimulationEngine {
 
   public language: Language = 'zh';
   public aiBackendMode: AiBackendMode = 'MOCK';
-  public geminiModel: GeminiModelId = 'gemini-2.5-flash';
+  public geminiModel: GeminiModelId = 'gemini-4-hydrogen';
   public apiKey = '';
   public systemPrompt = getDefaultSystemPrompt('zh');
   public userCommand = '';

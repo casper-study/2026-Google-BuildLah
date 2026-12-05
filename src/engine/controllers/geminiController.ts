@@ -87,7 +87,11 @@ export class GeminiCommanderController implements FactionController {
     const ai = this.getClient();
 
     const userMessage = this.buildPromptPayload(snapshot);
-    const timeoutMs = this.config.timeoutMs ?? 15000;
+    const isDeepReasoningModel =
+      this.config.model === 'gemini-4-carbon' ||
+      this.config.model === 'gemini-4-argon' ||
+      this.config.model === 'gemini-2.5-pro';
+    const timeoutMs = this.config.timeoutMs ?? (isDeepReasoningModel ? 35000 : 20000);
 
     const apiCall = ai.models.generateContent({
       model: this.config.model,
