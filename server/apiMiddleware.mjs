@@ -224,8 +224,10 @@ export async function handleApiRequest(req, res) {
 
   if (pathname === '/api/tactical-decide' && method === 'POST') {
     let clientDisconnected = false;
-    req.on('close', () => {
-      clientDisconnected = true;
+    res.on('close', () => {
+      if (!res.writableEnded) {
+        clientDisconnected = true;
+      }
     });
 
     let body;
