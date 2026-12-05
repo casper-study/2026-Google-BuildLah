@@ -23,13 +23,14 @@ WORKDIR /app
 COPY package*.json ./
 RUN npm install --omit=dev
 
-# 複製打包後的靜態檔案與設定檔
+# 複製打包後的靜態檔案與正式環境伺服器
 COPY --from=builder /app/dist ./dist
-COPY --from=builder /app/package*.json ./
+COPY --from=builder /app/server.mjs ./server.mjs
+COPY --from=builder /app/server ./server
 
 # Cloud Run 預設使用 PORT 環境變數 (預設 8080)
 ENV PORT=8080
 EXPOSE 8080
 
-# 使用 shell 形式讓 $PORT 環境變數生效，並綁定 0.0.0.0
-CMD ["sh", "-c", "npx vite preview --host 0.0.0.0 --port ${PORT:-8080}"]
+# 啟動正式環境伺服器（提供 /healthz、/api/* 與 dist 靜態檔案）
+CMD ["node", "server.mjs"]
