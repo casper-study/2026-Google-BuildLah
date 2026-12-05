@@ -1,23 +1,25 @@
-# 使用輕量級 Node.js Alpine 映像檔
-FROM node:22-alpine
+# Multi-stage Cloud Run production build
+FROM node:22-alpine AS builder
 
-# 設定容器內的工作目錄
 WORKDIR /app
-
-# 先複製 package.json 與 package-lock.json 以利用 Docker 快取
 COPY package*.json ./
-
-# 安裝相依套件
-RUN npm install
-
-# 複製專案其餘檔案
+RUN npm ci
 COPY . .
+RUN npm run build
 
-# 若為 Next.js / Vite / React 等需要建置的專案，正式環境可取消下方註解
-# RUN npm run build
+FROM node:22-alpine AS runner
 
-# 開放 Vite 開發伺服器連接埠
-EXPOSE 5173
+WORKDIR /app
+ENV NODE_ENV=production
+ENV PORT=8080
 
-# 啟動 Vite 開發伺服器並綁定 0.0.0.0 讓容器外部可連線
-CMD ["npm", "run", "dev", "--", "--host", "0.0.0.0"]
+COPY package*.json ./
+RUN npm ci --omit=dev && npm cache clean --force
+
+COPY --from=builder /app/dist ./dist
+COPY --from=builder /app/server ./server
+COPY --from=builder /app/server.mjs ./server.mjs
+
+EXPOSE 8080
+
+CMD ["node", "server.mjs"]

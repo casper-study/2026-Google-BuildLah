@@ -15,26 +15,18 @@ import { TacticalCanvas } from './components/TacticalCanvas';
 import { AiBrainPanel } from './components/AiBrainPanel';
 import { ApiKeyModal } from './components/ApiKeyModal';
 
-const STORAGE_KEY_API = 'tactical_mind_gemini_key';
-
-function getInitialApiKey(): string {
-  const fromStorage = typeof window !== 'undefined' ? window.localStorage.getItem(STORAGE_KEY_API) : '';
-  const fromEnv = import.meta.env.VITE_GEMINI_API_KEY as string | undefined;
-  return (fromStorage || fromEnv || '').trim();
-}
-
 export function App() {
-  const initialKey = getInitialApiKey();
   const engineRef = useRef<SimulationEngine | null>(null);
   if (!engineRef.current) {
-    engineRef.current = new SimulationEngine(initialKey);
+    engineRef.current = new SimulationEngine('');
   }
 
   const [snapshot, setSnapshot] = useState<EngineSnapshot>(() => engineRef.current!.getSnapshot());
   const [language, setLanguage] = useState<Language>('zh');
-  const [aiBackendMode, setAiBackendMode] = useState<AiBackendMode>(initialKey ? 'GEMINI' : 'MOCK');
+  const [aiBackendMode, setAiBackendMode] = useState<AiBackendMode>('MOCK');
   const [geminiModel, setGeminiModel] = useState<GeminiModelId>('gemini-4-hydrogen');
-  const [apiKey, setApiKey] = useState<string>(initialKey);
+  const [apiKey, setApiKey] = useState<string>('');
+  const [serverKeyReady, setServerKeyReady] = useState<boolean>(false);
   const [systemPrompt, setSystemPrompt] = useState<string>(() => getDefaultSystemPrompt('zh'));
   const [apiModalOpen, setApiModalOpen] = useState(false);
 
@@ -48,6 +40,31 @@ export function App() {
       setSnapshot(engineRef.current.getSnapshot());
     }
   }, []);
+
+  // Query server runtime configuration (stateless check for GEMINI_API_KEY env var)
+  useEffect(() => {
+    let cancelled = false;
+    void fetch('/api/config')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { serverKeyConfigured?: boolean } | null) => {
+        if (cancelled || !data) return;
+        if (data.serverKeyConfigured) {
+          setServerKeyReady(true);
+          setAiBackendMode('GEMINI');
+          engineRef.current?.setAiConfig({
+            backendMode: 'GEMINI',
+            serverKeyConfigured: true,
+          });
+          syncSnapshot();
+        }
+      })
+      .catch(() => {
+        // Offline/fallback mode remains active when /api/config is unreachable
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [syncSnapshot]);
 
   // Poll UI snapshot at 10Hz so Real-Time fast loop never causes 60FPS React re-renders
   useEffect(() => {
@@ -119,7 +136,7 @@ export function App() {
   };
 
   const handleChangeAiBackend = (mode: AiBackendMode) => {
-    if (mode === 'GEMINI' && !apiKey.trim()) {
+    if (mode === 'GEMINI' && !serverKeyReady && !apiKey.trim()) {
       setApiModalOpen(true);
       return;
     }
@@ -130,13 +147,13 @@ export function App() {
 
   const handleSaveApiKey = (key: string) => {
     setApiKey(key);
-    if (typeof window !== 'undefined') {
-      if (key) window.localStorage.setItem(STORAGE_KEY_API, key);
-      else window.localStorage.removeItem(STORAGE_KEY_API);
-    }
-    const nextBackend: AiBackendMode = key ? 'GEMINI' : 'MOCK';
+    const nextBackend: AiBackendMode = key || serverKeyReady ? 'GEMINI' : 'MOCK';
     setAiBackendMode(nextBackend);
-    engineRef.current?.setAiConfig({ apiKey: key, backendMode: nextBackend });
+    engineRef.current?.setAiConfig({
+      apiKey: key,
+      serverKeyConfigured: serverKeyReady,
+      backendMode: nextBackend,
+    });
     syncSnapshot();
   };
 
@@ -177,7 +194,7 @@ export function App() {
         onSelectPreset={handleSelectPreset}
         aiBackendMode={aiBackendMode}
         onChangeAiBackend={handleChangeAiBackend}
-        hasApiKey={Boolean(apiKey.trim())}
+        hasApiKey={serverKeyReady || Boolean(apiKey.trim())}
         onOpenApiKeyModal={() => setApiModalOpen(true)}
       />
 
@@ -232,6 +249,7 @@ export function App() {
         isOpen={apiModalOpen}
         language={language}
         currentKey={apiKey}
+        serverKeyReady={serverKeyReady}
         onClose={() => setApiModalOpen(false)}
         onSaveKey={handleSaveApiKey}
         onUseMock={() => handleChangeAiBackend('MOCK')}

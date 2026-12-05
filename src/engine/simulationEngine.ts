@@ -55,6 +55,7 @@ export class SimulationEngine {
   public aiBackendMode: AiBackendMode = 'MOCK';
   public geminiModel: GeminiModelId = 'gemini-4-hydrogen';
   public apiKey = '';
+  public serverKeyConfigured = false;
   public systemPrompt = getDefaultSystemPrompt('zh');
   public userCommand = '';
 
@@ -88,6 +89,7 @@ export class SimulationEngine {
     this.apiKey = initialApiKey;
     this.geminiBlueController = new GeminiCommanderController('BLUE', {
       apiKey: initialApiKey,
+      useServerKey: this.serverKeyConfigured,
       model: this.geminiModel,
       systemPrompt: this.systemPrompt,
     });
@@ -104,18 +106,21 @@ export class SimulationEngine {
   public setAiConfig(params: {
     backendMode?: AiBackendMode;
     apiKey?: string;
+    serverKeyConfigured?: boolean;
     model?: GeminiModelId;
     systemPrompt?: string;
     language?: Language;
   }): void {
     if (params.backendMode !== undefined) this.aiBackendMode = params.backendMode;
     if (params.apiKey !== undefined) this.apiKey = params.apiKey;
+    if (params.serverKeyConfigured !== undefined) this.serverKeyConfigured = params.serverKeyConfigured;
     if (params.model !== undefined) this.geminiModel = params.model;
     if (params.systemPrompt !== undefined) this.systemPrompt = params.systemPrompt;
     if (params.language !== undefined) this.language = params.language;
 
     this.geminiBlueController.updateConfig({
       apiKey: this.apiKey,
+      useServerKey: this.serverKeyConfigured,
       model: this.geminiModel,
       systemPrompt: this.systemPrompt,
     });

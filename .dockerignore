@@ -8,10 +8,13 @@ pnpm-debug.log*
 .gitignore
 .env
 .env.*
+*.local
+*.tsbuildinfo
 
 dist
 build
 .next
 out
 coverage
+.vscode
 .DS_Store
