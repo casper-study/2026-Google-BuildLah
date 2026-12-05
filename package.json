@@ -1,0 +1,31 @@
+{
+  "name": "2026-google-buildlah",
+  "version": "1.0.0",
+  "description": "A battlefield simulation which using AI to control the tactic of a team/squad.",
+  "repository": {
+    "type": "git",
+    "url": "git@github.com-study:casper-study/2026-Google-BuildLah"
+  },
+  "license": "MIT",
+  "author": "Casper Chu",
+  "type": "commonjs",
+  "main": "index.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "dependencies": {
+    "@google/genai": "^3.7.0",
+    "lucide-react": "^1.87.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.3.5",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.1"
+  }
+}

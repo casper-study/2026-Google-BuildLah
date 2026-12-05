@@ -1,0 +1,15 @@
+services:
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: web-app
+    ports:
+      - "5173:5173"
+    env_file:
+      - .env
+    volumes:
+      # 開發模式可掛載當前目錄實現熱重載（Hot Reload），並保留容器內的 node_modules
+      - .:/app
+      - /app/node_modules
+    restart: unless-stopped
