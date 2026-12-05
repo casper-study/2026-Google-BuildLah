@@ -255,12 +255,23 @@ export async function handleApiRequest(req, res) {
     const candidates = [requestedModel, ...getFallbackModels(requestedModel)];
     const perAttemptTimeoutMs = mode === 'REAL_TIME' ? 11000 : 32000;
 
+    console.log(
+      `[API] ${new Date().toISOString()} | POST /api/commander | mode=${mode} | requestedModel=${requestedModel} | candidates=${candidates.join(', ')} | timeout=${perAttemptTimeoutMs}ms`
+    );
+
     let lastError = null;
 
     for (let i = 0; i < candidates.length; i++) {
-      if (clientDisconnected) return true;
+      if (clientDisconnected) {
+        console.warn(`[API] ${new Date().toISOString()} | Client disconnected, aborting.`);
+        return true;
+      }
       const candidateModel = candidates[i];
       const config = buildModelGenerationConfig(candidateModel, mode, systemPrompt);
+      const attemptStart = Date.now();
+      console.log(
+        `[API] ${new Date().toISOString()} | Calling Gemini (${i + 1}/${candidates.length}): ${candidateModel}...`
+      );
 
       try {
         let response;
@@ -268,6 +279,9 @@ export async function handleApiRequest(req, res) {
           response = await generateWithTimeout(ai, candidateModel, userMessage, config, perAttemptTimeoutMs);
         } catch (firstErr) {
           if (isThinkingConfigUnsupportedError(firstErr)) {
+            console.warn(
+              `[API] ${new Date().toISOString()} | ${candidateModel} rejected thinkingConfig, retrying without it...`
+            );
             const fallbackConfig = { ...config };
             delete fallbackConfig.thinkingConfig;
             response = await generateWithTimeout(
@@ -287,6 +301,11 @@ export async function handleApiRequest(req, res) {
           throw new Error(`Model ${candidateModel} returned an empty response.`);
         }
 
+        const durationMs = Date.now() - attemptStart;
+        console.log(
+          `[API] ${new Date().toISOString()} | Success: ${candidateModel} (${durationMs}ms)`
+        );
+
         const decision = JSON.parse(text);
         sendJson(res, 200, {
           decision,
@@ -296,6 +315,11 @@ export async function handleApiRequest(req, res) {
         return true;
       } catch (err) {
         lastError = err;
+        const durationMs = Date.now() - attemptStart;
+        const errMsg = err instanceof Error ? err.message : String(err);
+        console.error(
+          `[API] ${new Date().toISOString()} | Failed: ${candidateModel} (${durationMs}ms) | ${errMsg}`
+        );
         // Only fall back to lighter model on congestion/timeout/unavailable errors
         if (!isRetryableError(err)) {
           break;
