@@ -2,7 +2,7 @@
 
 > [!NOTE]
 > **Project Codename**: Tactical-Mind Sandbox (Tentative)  
-> **Document Version**: v1.1 (MVP Spec Locked)  
+> **Document Version**: v1.2 (MVP Spec Finalized — Pure Frontend)  
 > **Core Objective**: Build a lightweight, visual web-based tactical sandbox that demonstrates how a single Generative AI Commander (Google Gemini) understands custom grid terrain, organizes single or multiple NPCs in real time to execute modern squad-level coordinated tactics, and transparently presents the AI's reasoning and decision-making process in a right-hand panel.
 
 ### Locked Design Decisions
@@ -10,6 +10,7 @@
 - **Enemy Control & Extensibility**: In the MVP phase, enemies use a **rule-based FSM (Patrol / Alert / Seek Cover & Return Fire)**, but a unified `FactionController` interface is abstracted underneath. In the future, the enemy controller can be swapped with another Gemini instance to seamlessly enable **AI vs. AI** matches.
 - **AI Model Engine**: Powered primarily by the **Google Gemini API (`@google/genai`)** (`gemini-2.5-flash` prioritized for Real-Time mode; `gemini-2.5-flash` / `gemini-2.5-pro` supported for Turn-Based mode).
 - **Editable Tactical Prompt**: A **simple System Prompt text editor** is built into the right-hand panel, preloaded with a "Modern Squad Tactics Default Prompt." Users can tweak the text or reset to default at any time to observe how different doctrines affect AI decisions.
+- **Pure Frontend Deployment (BYOK + Offline Mock)**: Runs 100% client-side in the browser with no backend server required. Users enter their Gemini API Key in the UI (stored locally in `localStorage`, with optional `VITE_GEMINI_API_KEY` support for local development), paired with a built-in Offline Mock / Replay mode for zero-friction demos.
 
 ---
 
@@ -247,7 +248,7 @@ Guided by **rapid iteration and zero-install friction (play directly in the brow
   - Uses **Google Gemini API (`@google/genai`)**:
     - **Real-Time**: `gemini-2.5-flash` recommended (low latency, high throughput, supports JSON Schema output).
     - **Turn-Based**: Switchable between `gemini-2.5-flash` (with Thinking enabled) or `gemini-2.5-pro` (deep multi-step tactical deduction).
-  - Protects API keys via a lightweight backend proxy (e.g., Node.js / Express or Next.js API Route), or supports Bring-Your-Own-Key (BYOK) in a pure frontend MVP.
+  - **Pure Frontend Architecture (Zero Backend)**: Calls the Gemini API directly from the browser via `@google/genai`, supporting Bring-Your-Own-Key (BYOK) via an in-app API Key setting (persisted in `localStorage`) plus optional `.env.local` (`VITE_GEMINI_API_KEY`) for local dev, and an Offline Mock Mode for instant testing/demos without an API key. Easily deployable to static hosting (GitHub Pages, Vercel, Firebase Hosting, etc.).
 
 ---
 
