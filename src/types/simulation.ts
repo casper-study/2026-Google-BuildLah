@@ -19,7 +19,6 @@ export type SimulationStatus = 'IDLE' | 'RUNNING' | 'PAUSED' | 'BLUE_WIN' | 'RED
 export type AiBackendMode = 'GEMINI' | 'MOCK';
 
 export type GeminiModelId =
-  | 'gemini-4-live'
   | 'gemini-4-hydrogen'
   | 'gemini-4-neon'
   | 'gemini-4-argon'

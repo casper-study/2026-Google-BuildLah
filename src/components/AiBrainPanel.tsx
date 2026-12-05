@@ -112,9 +112,6 @@ export const AiBrainPanel: React.FC<AiBrainPanelProps> = ({
             className="rounded border border-indigo-500/40 bg-indigo-950/40 px-1.5 py-0.5 font-mono text-[11px] text-indigo-200 outline-none"
           >
             <optgroup label="Gemini 4 Series" className="bg-slate-900 text-slate-100">
-              <option value="gemini-4-live" className="bg-slate-900 text-slate-100">
-                gemini-4-live (Ultra-Fast)
-              </option>
               <option value="gemini-4-hydrogen" className="bg-slate-900 text-slate-100">
                 gemini-4-hydrogen (Fast)
               </option>
