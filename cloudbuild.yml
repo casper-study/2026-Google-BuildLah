@@ -1,0 +1,29 @@
+steps:
+  # Step 1: 使用 Cloud Build / Docker 編譯 Docker 映像檔
+  - name: 'gcr.io/cloud-builders/docker'
+    args:
+      - 'build'
+      - '-t'
+      - 'asia-southeast1-docker.pkg.dev/$PROJECT_ID/googlebuildlah/tactical-mind-sandbox:$SHORT_SHA'
+      - '.'
+
+  # Step 2: 將編譯好的映像檔推送到 Artifact Registry
+  - name: 'gcr.io/cloud-builders/docker'
+    args:
+      - 'push'
+      - 'asia-southeast1-docker.pkg.dev/$PROJECT_ID/googlebuildlah/tactical-mind-sandbox:$SHORT_SHA'
+
+  # Step 3: 自動部署到 Cloud Run 服務
+  - name: 'gcr.io/google.com/cloudsdktool/cloud-sdk'
+    entrypoint: gcloud
+    args:
+      - 'run'
+      - 'deploy'
+      - 'tactical-mind-sandbox'
+      - '--image=asia-southeast1-docker.pkg.dev/$PROJECT_ID/googlebuildlah/tactical-mind-sandbox:$SHORT_SHA'
+      - '--region=asia-southeast1'
+      - '--allow-unauthenticated'
+      - '--set-secrets=GEMINI_API_KEY=gemini-api-key:1'
+
+images:
+  - 'asia-southeast1-docker.pkg.dev/$PROJECT_ID/googlebuildlah/tactical-mind-sandbox:$SHORT_SHA'
