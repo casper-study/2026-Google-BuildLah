@@ -148,4 +148,13 @@ describe('SimulationEngine Turn-Based & Real-Time Execution', () => {
     expect(erased).toBe(true);
     expect(engine.grid[5][3]).toBe('EMPTY');
   });
+
+  it('computes capped exponential backoff delays for auto-run and real-time retries', () => {
+    const engine = new SimulationEngine();
+    expect(engine.computeBackoffMs(1)).toBe(3000);
+    expect(engine.computeBackoffMs(2)).toBe(6000);
+    expect(engine.computeBackoffMs(3)).toBe(12000);
+    expect(engine.computeBackoffMs(4)).toBe(24000);
+    expect(engine.computeBackoffMs(5)).toBe(30000);
+  });
 });

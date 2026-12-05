@@ -61,6 +61,8 @@ export class SimulationEngine {
 
   public isAiThinking = false;
   public aiError: string | null = null;
+  public consecutiveAiFailures = 0;
+  public retryBackoffMs = 0;
   public latestDecision: CommanderDecision | null = null;
   public decisionHistory: CommanderDecision[] = [];
   public combatLog: CombatLogEntry[] = [];
@@ -74,6 +76,7 @@ export class SimulationEngine {
   // Dual-loop scheduling state
   private lastBlueAiCallTime = -999;
   private lastRedFsmCallTime = -999;
+  private realTimeNextAllowedAiTime = 0;
   private urgentReplan = false;
   private terrainDirtyAt: number | null = null;
   private lastKnownBlueCount = 0;
@@ -91,6 +94,7 @@ export class SimulationEngine {
       apiKey: initialApiKey,
       useServerKey: this.serverKeyConfigured,
       model: this.geminiModel,
+      simulationMode: this.mode,
       systemPrompt: this.systemPrompt,
     });
     if (initialApiKey.trim()) {
@@ -122,9 +126,13 @@ export class SimulationEngine {
       apiKey: this.apiKey,
       useServerKey: this.serverKeyConfigured,
       model: this.geminiModel,
+      simulationMode: this.mode,
       systemPrompt: this.systemPrompt,
     });
     this.aiError = null;
+    this.consecutiveAiFailures = 0;
+    this.retryBackoffMs = 0;
+    this.realTimeNextAllowedAiTime = 0;
   }
 
   public loadPreset(presetId: string): void {
@@ -161,6 +169,8 @@ export class SimulationEngine {
     this.effects = [];
     this.isAiThinking = false;
     this.aiError = null;
+    this.consecutiveAiFailures = 0;
+    this.retryBackoffMs = 0;
     this.latestDecision = null;
     this.decisionHistory = [];
     this.combatLog = [];
@@ -169,6 +179,7 @@ export class SimulationEngine {
     this.turnQueuedFire = false;
     this.lastBlueAiCallTime = -999;
     this.lastRedFsmCallTime = -999;
+    this.realTimeNextAllowedAiTime = 0;
     this.urgentReplan = true;
     this.terrainDirtyAt = null;
     this.lastKnownBlueCount = this.units.filter((u) => u.faction === 'BLUE' && u.hp > 0).length;
@@ -182,6 +193,14 @@ export class SimulationEngine {
       this.status = 'PAUSED';
     }
     this.turnAnimating = false;
+    this.consecutiveAiFailures = 0;
+    this.retryBackoffMs = 0;
+    this.realTimeNextAllowedAiTime = 0;
+    this.geminiBlueController.updateConfig({ simulationMode: mode });
+  }
+
+  public computeBackoffMs(failures: number): number {
+    return Math.min(30000, 3000 * Math.pow(2, Math.max(0, failures - 1)));
   }
 
   public setSpeed(speed: 0.5 | 1 | 2): void {
@@ -285,6 +304,9 @@ export class SimulationEngine {
   public issueUserCommand(command: string): void {
     this.userCommand = command.trim();
     this.urgentReplan = true;
+    this.consecutiveAiFailures = 0;
+    this.retryBackoffMs = 0;
+    this.realTimeNextAllowedAiTime = 0;
     this.addLog(
       this.language === 'zh'
         ? `指揮官指令更新：「${this.userCommand}」`
@@ -313,7 +335,6 @@ export class SimulationEngine {
     if (this.status === 'BLUE_WIN' || this.status === 'RED_WIN') return;
     if (this.isAiThinking || this.turnAnimating) return;
 
-    this.turn += 1;
     this.aiError = null;
     this.isAiThinking = true;
 
@@ -330,6 +351,11 @@ export class SimulationEngine {
         this.requestFactionDecision('RED'),
       ]);
 
+      this.turn += 1;
+      blueDecision.turn = this.turn;
+      this.consecutiveAiFailures = 0;
+      this.retryBackoffMs = 0;
+
       this.applyCommanderDecision('BLUE', blueDecision);
       this.applyCommanderDecision('RED', redDecision);
 
@@ -341,8 +367,23 @@ export class SimulationEngine {
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       this.aiError = msg;
-      this.addLog(`AI Error: ${msg}`, 'WARN');
-      if (this.status === 'RUNNING') this.status = 'PAUSED';
+      this.consecutiveAiFailures += 1;
+      const isMissingKey = msg.includes('GEMINI_API_KEY') || msg.includes('Missing Gemini API Key');
+
+      if (isMissingKey || this.consecutiveAiFailures >= 5) {
+        this.retryBackoffMs = 0;
+        if (this.status === 'RUNNING') this.status = 'PAUSED';
+        this.addLog(`AI Error: ${msg}`, 'WARN');
+      } else {
+        this.retryBackoffMs = this.computeBackoffMs(this.consecutiveAiFailures);
+        const sec = (this.retryBackoffMs / 1000).toFixed(0);
+        this.addLog(
+          this.language === 'zh'
+            ? `AI 請求失敗 (${msg})，指數退避 ${sec}s 後重試（第 ${this.consecutiveAiFailures} 次）`
+            : `AI error (${msg}); retrying after ${sec}s backoff (attempt ${this.consecutiveAiFailures})`,
+          'WARN'
+        );
+      }
     } finally {
       this.isAiThinking = false;
     }
@@ -650,6 +691,7 @@ export class SimulationEngine {
     }
 
     if (this.isAiThinking) return;
+    if (this.elapsedSeconds < this.realTimeNextAllowedAiTime) return;
 
     const timeSinceLast = this.elapsedSeconds - this.lastBlueAiCallTime;
     const terrainDebounced =
@@ -695,14 +737,49 @@ export class SimulationEngine {
 
     void this.requestFactionDecision('BLUE')
       .then((decision) => {
+        this.consecutiveAiFailures = 0;
+        this.retryBackoffMs = 0;
+        this.realTimeNextAllowedAiTime = 0;
         if (this.status === 'RUNNING' || this.status === 'PAUSED') {
           this.applyCommanderDecision('BLUE', decision);
         }
       })
-      .catch((err) => {
+      .catch(async (err) => {
         const msg = err instanceof Error ? err.message : String(err);
+        this.consecutiveAiFailures += 1;
+        this.retryBackoffMs = this.computeBackoffMs(this.consecutiveAiFailures);
+        this.realTimeNextAllowedAiTime = this.elapsedSeconds + this.retryBackoffMs / 1000;
         this.aiError = msg;
-        this.addLog(`AI Error: ${msg}`, 'WARN');
+        this.addLog(
+          this.language === 'zh'
+            ? `雲端指揮逾時/擁擠，退避 ${(this.retryBackoffMs / 1000).toFixed(0)}s 並由本地引擎暫代本輪`
+            : `Cloud AI timeout/congestion; backing off ${(this.retryBackoffMs / 1000).toFixed(0)}s with local fallback`,
+          'WARN'
+        );
+
+        // Graceful local Mock AI fallback so Real-Time units never stall during backoff
+        try {
+          const snapshot = buildPerceptionSnapshot({
+            faction: 'BLUE',
+            grid: this.grid,
+            units: this.units,
+            turn: this.turn,
+            elapsedSeconds: this.elapsedSeconds,
+            userCommand: this.userCommand,
+            language: this.language,
+            previousDecision: this.latestDecision,
+          });
+          const localDecision = await this.mockBlueController.decideOrders(snapshot);
+          localDecision.fallbackNote =
+            this.language === 'zh'
+              ? `雲端逾時，本輪由本地戰術引擎接管（退避 ${(this.retryBackoffMs / 1000).toFixed(0)}s）`
+              : `Cloud timeout; local tactical engine took over (${(this.retryBackoffMs / 1000).toFixed(0)}s backoff)`;
+          if (this.status === 'RUNNING' || this.status === 'PAUSED') {
+            this.applyCommanderDecision('BLUE', localDecision);
+          }
+        } catch {
+          // Keep existing unit orders if fallback also fails
+        }
       })
       .finally(() => {
         this.isAiThinking = false;
@@ -850,6 +927,8 @@ export class SimulationEngine {
       objectiveHoldTargetSeconds: this.objectiveHoldTargetSeconds,
       isAiThinking: this.isAiThinking,
       aiError: this.aiError,
+      retryBackoffMs: this.retryBackoffMs,
+      consecutiveAiFailures: this.consecutiveAiFailures,
       userCommand: this.userCommand,
       latestDecision: this.latestDecision,
       decisionHistory: this.decisionHistory,

@@ -19,12 +19,11 @@ export type SimulationStatus = 'IDLE' | 'RUNNING' | 'PAUSED' | 'BLUE_WIN' | 'RED
 export type AiBackendMode = 'GEMINI' | 'MOCK';
 
 export type GeminiModelId =
+  | 'gemini-4-live'
   | 'gemini-4-hydrogen'
   | 'gemini-4-neon'
   | 'gemini-4-argon'
-  | 'gemini-4-carbon'
-  | 'gemini-2.5-flash'
-  | 'gemini-2.5-pro';
+  | 'gemini-4-carbon';
 
 export type Language = 'zh' | 'en';
 
@@ -54,6 +53,8 @@ export interface CommanderDecision {
   replanTriggers: string[];
   latencyMs?: number;
   source: 'GEMINI' | 'MOCK' | 'FSM';
+  modelUsed?: string;
+  fallbackNote?: string;
   rawAsciiSnapshot?: string;
 }
 
@@ -172,6 +173,8 @@ export interface EngineSnapshot {
   objectiveHoldTargetSeconds: number;
   isAiThinking: boolean;
   aiError: string | null;
+  retryBackoffMs: number;
+  consecutiveAiFailures: number;
   userCommand: string;
   latestDecision: CommanderDecision | null;
   decisionHistory: CommanderDecision[];

@@ -5,6 +5,10 @@ import { PassThrough } from 'node:stream';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createRequestListener } from '../../../server.mjs';
+import {
+  buildModelGenerationConfig,
+  getFallbackModels,
+} from '../../../server/apiMiddleware.mjs';
 
 interface MockResponse {
   status: number;
@@ -124,5 +128,25 @@ describe('Cloud Run Stateless HTTP Server', () => {
     expect(res.status).toBe(400);
     const payload = JSON.parse(res.text) as { error?: string };
     expect(payload.error).toContain('GEMINI_API_KEY');
+  });
+
+  it('provides Gemini 4 fallback chain ending with gemini-4-live and no legacy 2.x models', () => {
+    expect(getFallbackModels('gemini-4-carbon')).toEqual([
+      'gemini-4-neon',
+      'gemini-4-hydrogen',
+      'gemini-4-live',
+    ]);
+    expect(getFallbackModels('gemini-4-hydrogen')).toEqual(['gemini-4-live']);
+    expect(getFallbackModels('gemini-4-live')).toEqual([]);
+  });
+
+  it('uses low thinkingLevel in REAL_TIME and deeper thinkingLevel in TURN_BASED', () => {
+    const rtCfg = buildModelGenerationConfig('gemini-4-carbon', 'REAL_TIME', 'sys');
+    expect(rtCfg.thinkingConfig.thinkingLevel).toBe('low');
+    expect(rtCfg.maxOutputTokens).toBe(1536);
+
+    const tbCfg = buildModelGenerationConfig('gemini-4-carbon', 'TURN_BASED', 'sys');
+    expect(tbCfg.thinkingConfig.thinkingLevel).toBe('high');
+    expect(tbCfg.maxOutputTokens).toBe(4096);
   });
 });

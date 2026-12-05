@@ -74,20 +74,30 @@ export function App() {
     return () => window.clearInterval(timer);
   }, [syncSnapshot]);
 
-  // Turn-Based Auto Run loop
+  // Turn-Based Auto Run loop (with exponential backoff on transient AI errors)
   useEffect(() => {
     if (snapshot.mode !== 'TURN_BASED' || snapshot.status !== 'RUNNING') return;
     if (snapshot.isAiThinking || snapshot.turnAnimating) return;
 
+    const delayMs = snapshot.retryBackoffMs > 0 ? snapshot.retryBackoffMs : 350;
     const handle = window.setTimeout(() => {
       const engine = engineRef.current;
       if (engine && engine.mode === 'TURN_BASED' && engine.status === 'RUNNING') {
         void engine.stepTurn().then(syncSnapshot);
       }
-    }, 350);
+    }, delayMs);
 
     return () => window.clearTimeout(handle);
-  }, [snapshot.mode, snapshot.status, snapshot.isAiThinking, snapshot.turnAnimating, snapshot.turn, syncSnapshot]);
+  }, [
+    snapshot.mode,
+    snapshot.status,
+    snapshot.isAiThinking,
+    snapshot.turnAnimating,
+    snapshot.turn,
+    snapshot.retryBackoffMs,
+    snapshot.consecutiveAiFailures,
+    syncSnapshot,
+  ]);
 
   const handleToggleLanguage = () => {
     const nextLang: Language = language === 'zh' ? 'en' : 'zh';

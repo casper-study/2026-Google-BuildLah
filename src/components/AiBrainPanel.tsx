@@ -112,6 +112,9 @@ export const AiBrainPanel: React.FC<AiBrainPanelProps> = ({
             className="rounded border border-indigo-500/40 bg-indigo-950/40 px-1.5 py-0.5 font-mono text-[11px] text-indigo-200 outline-none"
           >
             <optgroup label="Gemini 4 Series" className="bg-slate-900 text-slate-100">
+              <option value="gemini-4-live" className="bg-slate-900 text-slate-100">
+                gemini-4-live (Ultra-Fast)
+              </option>
               <option value="gemini-4-hydrogen" className="bg-slate-900 text-slate-100">
                 gemini-4-hydrogen (Fast)
               </option>
@@ -125,14 +128,6 @@ export const AiBrainPanel: React.FC<AiBrainPanelProps> = ({
                 gemini-4-carbon (Deep)
               </option>
             </optgroup>
-            <optgroup label="Gemini 2.5 Series" className="bg-slate-900 text-slate-100">
-              <option value="gemini-2.5-flash" className="bg-slate-900 text-slate-100">
-                gemini-2.5-flash
-              </option>
-              <option value="gemini-2.5-pro" className="bg-slate-900 text-slate-100">
-                gemini-2.5-pro
-              </option>
-            </optgroup>
           </select>
         ) : (
           <span className="rounded border border-emerald-500/40 bg-emerald-500/10 px-2 py-0.5 font-mono text-[10px] text-emerald-300">
@@ -142,12 +137,21 @@ export const AiBrainPanel: React.FC<AiBrainPanelProps> = ({
       </div>
 
       <div className="flex-1 space-y-3 overflow-y-auto p-3">
-        {/* Error Alert */}
+        {/* Error / Backoff Alert */}
         {snapshot.aiError && (
           <div className="flex flex-col gap-1.5 rounded-md border border-rose-500/50 bg-rose-950/40 p-2.5 text-rose-200">
-            <div className="flex items-center gap-1.5 font-semibold text-rose-300">
-              <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
-              <span>API Error</span>
+            <div className="flex items-center justify-between gap-1.5 font-semibold text-rose-300">
+              <span className="flex items-center gap-1.5">
+                <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                <span>API Error</span>
+              </span>
+              {snapshot.retryBackoffMs > 0 && (
+                <span className="rounded bg-amber-500/20 px-1.5 py-0.5 font-mono text-[10px] text-amber-200">
+                  {language === 'zh'
+                    ? `退避 ${(snapshot.retryBackoffMs / 1000).toFixed(0)}s`
+                    : `Backoff ${(snapshot.retryBackoffMs / 1000).toFixed(0)}s`}
+                </span>
+              )}
             </div>
             <p className="break-words text-[11px] text-rose-200/90">{snapshot.aiError}</p>
             {aiBackendMode === 'GEMINI' && (
@@ -255,10 +259,16 @@ export const AiBrainPanel: React.FC<AiBrainPanelProps> = ({
             </span>
             {decision && (
               <span className="font-mono text-[10px] text-slate-400">
-                {decision.source} • {decision.latencyMs ?? 0}ms
+                {decision.modelUsed ?? decision.source} • {decision.latencyMs ?? 0}ms
               </span>
             )}
           </div>
+
+          {decision?.fallbackNote && (
+            <div className="rounded border border-amber-500/40 bg-amber-500/10 px-2 py-1 font-mono text-[10px] text-amber-200">
+              ⚡ {decision.fallbackNote}
+            </div>
+          )}
 
           {snapshot.isAiThinking && (
             <div className="animate-pulse rounded border border-indigo-500/30 bg-indigo-500/10 px-2.5 py-1.5 font-mono text-[11px] text-indigo-300">

@@ -3,6 +3,16 @@ import path from 'node:path';
 import { GoogleGenAI, Type } from '@google/genai';
 
 const MAX_BODY_BYTES = 256 * 1024;
+const CLIENT_CACHE_LIMIT = 16;
+const clientCache = new Map();
+
+const FALLBACK_CHAIN = {
+  'gemini-4-carbon': ['gemini-4-neon', 'gemini-4-hydrogen', 'gemini-4-live'],
+  'gemini-4-argon': ['gemini-4-hydrogen', 'gemini-4-live'],
+  'gemini-4-neon': ['gemini-4-hydrogen', 'gemini-4-live'],
+  'gemini-4-hydrogen': ['gemini-4-live'],
+  'gemini-4-live': [],
+};
 
 const ORDER_SCHEMA = {
   type: Type.OBJECT,
@@ -44,6 +54,86 @@ const ORDER_SCHEMA = {
   required: ['situation_assessment', 'tactical_intent', 'orders', 'replan_triggers'],
 };
 
+function getCachedClient(apiKey) {
+  const existing = clientCache.get(apiKey);
+  if (existing) return existing;
+  if (clientCache.size >= CLIENT_CACHE_LIMIT) {
+    const oldestKey = clientCache.keys().next().value;
+    if (oldestKey) clientCache.delete(oldestKey);
+  }
+  const created = new GoogleGenAI({ apiKey });
+  clientCache.set(apiKey, created);
+  return created;
+}
+
+export function getFallbackModels(model) {
+  return FALLBACK_CHAIN[model] ?? ['gemini-4-hydrogen', 'gemini-4-live'];
+}
+
+export function buildModelGenerationConfig(model, mode, systemPrompt) {
+  const isRealTime = mode === 'REAL_TIME';
+  let thinkingLevel = 'low';
+  let maxOutputTokens = 1536;
+
+  if (!isRealTime) {
+    if (model === 'gemini-4-carbon') {
+      thinkingLevel = 'high';
+      maxOutputTokens = 4096;
+    } else if (model === 'gemini-4-argon' || model === 'gemini-4-neon') {
+      thinkingLevel = 'medium';
+      maxOutputTokens = 2560;
+    } else {
+      thinkingLevel = 'low';
+      maxOutputTokens = 1536;
+    }
+  }
+
+  return {
+    systemInstruction: systemPrompt,
+    responseMimeType: 'application/json',
+    responseSchema: ORDER_SCHEMA,
+    temperature: 0.25,
+    maxOutputTokens,
+    thinkingConfig: {
+      thinkingLevel,
+    },
+  };
+}
+
+function isRetryableError(err) {
+  const msg = (err instanceof Error ? err.message : String(err)).toLowerCase();
+  return (
+    msg.includes('429') ||
+    msg.includes('503') ||
+    msg.includes('504') ||
+    msg.includes('unavailable') ||
+    msg.includes('overloaded') ||
+    msg.includes('resource_exhausted') ||
+    msg.includes('deadline_exceeded') ||
+    msg.includes('timed out') ||
+    msg.includes('timeout')
+  );
+}
+
+function isThinkingConfigUnsupportedError(err) {
+  const msg = (err instanceof Error ? err.message : String(err)).toLowerCase();
+  return msg.includes('thinking') && (msg.includes('400') || msg.includes('invalid') || msg.includes('unsupported'));
+}
+
+async function generateWithTimeout(ai, model, userMessage, config, timeoutMs) {
+  const timeoutPromise = new Promise((_, reject) =>
+    setTimeout(() => reject(new Error(`Model ${model} timed out after ${timeoutMs}ms`)), timeoutMs)
+  );
+  return Promise.race([
+    ai.models.generateContent({
+      model,
+      contents: userMessage,
+      config,
+    }),
+    timeoutPromise,
+  ]);
+}
+
 /**
  * Loads local .env into process.env when variables are unset (for local dev only).
  */
@@ -74,6 +164,7 @@ export function loadDotEnvIfPresent(cwd = process.cwd()) {
 }
 
 function sendJson(res, statusCode, payload, isHead = false) {
+  if (res.writableEnded) return;
   const body = isHead ? '' : JSON.stringify(payload);
   res.writeHead(statusCode, {
     'Content-Type': 'application/json; charset=utf-8',
@@ -132,6 +223,11 @@ export async function handleApiRequest(req, res) {
   }
 
   if (pathname === '/api/tactical-decide' && method === 'POST') {
+    let clientDisconnected = false;
+    req.on('close', () => {
+      clientDisconnected = true;
+    });
+
     let body;
     try {
       body = await readJsonBody(req);
@@ -149,35 +245,66 @@ export async function handleApiRequest(req, res) {
       return true;
     }
 
-    const model = typeof body.model === 'string' && body.model.trim() ? body.model.trim() : 'gemini-4-hydrogen';
+    const requestedModel =
+      typeof body.model === 'string' && body.model.trim() ? body.model.trim() : 'gemini-4-hydrogen';
+    const mode = body.mode === 'REAL_TIME' ? 'REAL_TIME' : 'TURN_BASED';
     const systemPrompt = typeof body.systemPrompt === 'string' ? body.systemPrompt : '';
     const userMessage = typeof body.userMessage === 'string' ? body.userMessage : '';
 
-    try {
-      const ai = new GoogleGenAI({ apiKey });
-      const response = await ai.models.generateContent({
-        model,
-        contents: userMessage,
-        config: {
-          systemInstruction: systemPrompt,
-          responseMimeType: 'application/json',
-          responseSchema: ORDER_SCHEMA,
-          temperature: 0.25,
-        },
-      });
+    const ai = getCachedClient(apiKey);
+    const candidates = [requestedModel, ...getFallbackModels(requestedModel)];
+    const perAttemptTimeoutMs = mode === 'REAL_TIME' ? 11000 : 32000;
 
-      const text = response.text;
-      if (!text) {
-        sendJson(res, 502, { error: 'Gemini returned an empty response.' });
+    let lastError = null;
+
+    for (let i = 0; i < candidates.length; i++) {
+      if (clientDisconnected) return true;
+      const candidateModel = candidates[i];
+      const config = buildModelGenerationConfig(candidateModel, mode, systemPrompt);
+
+      try {
+        let response;
+        try {
+          response = await generateWithTimeout(ai, candidateModel, userMessage, config, perAttemptTimeoutMs);
+        } catch (firstErr) {
+          if (isThinkingConfigUnsupportedError(firstErr)) {
+            const fallbackConfig = { ...config };
+            delete fallbackConfig.thinkingConfig;
+            response = await generateWithTimeout(
+              ai,
+              candidateModel,
+              userMessage,
+              fallbackConfig,
+              perAttemptTimeoutMs
+            );
+          } else {
+            throw firstErr;
+          }
+        }
+
+        const text = response?.text;
+        if (!text) {
+          throw new Error(`Model ${candidateModel} returned an empty response.`);
+        }
+
+        const decision = JSON.parse(text);
+        sendJson(res, 200, {
+          decision,
+          modelUsed: candidateModel,
+          fallbackFrom: i > 0 ? requestedModel : null,
+        });
         return true;
+      } catch (err) {
+        lastError = err;
+        // Only fall back to lighter model on congestion/timeout/unavailable errors
+        if (!isRetryableError(err)) {
+          break;
+        }
       }
-
-      const decision = JSON.parse(text);
-      sendJson(res, 200, { decision });
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Gemini API request failed';
-      sendJson(res, 502, { error: msg });
     }
+
+    const msg = lastError instanceof Error ? lastError.message : 'Gemini API request failed';
+    sendJson(res, 502, { error: msg });
     return true;
   }
 

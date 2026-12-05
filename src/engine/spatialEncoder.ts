@@ -77,7 +77,7 @@ function findNearbyCoverCoords(grid: TileType[][], origin: GridPos, radius = 4):
     }
   }
   candidates.sort((a, b) => a.dist - b.dist);
-  return candidates.slice(0, 5).map((c) => c.pos);
+  return candidates.slice(0, 2).map((c) => c.pos);
 }
 
 export function buildPerceptionSnapshot(params: {
